@@ -1,0 +1,55 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build exe
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Create or update Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = 'v1.0.0'
+          $exe = '喝水智能提醒.exe'
+          $doc = '使用说明.md'
+          if (-not (Test-Path -LiteralPath $exe)) { throw '未找到编译产物' }
+          $notes = @'
+          ## 喝水智能提醒 v1.0.0
+
+          一个常驻 Windows 托盘、按工作时段定时提醒你按时按量喝水的桌面小工具。
+
+          ### 主要功能
+          - 工作日按设定间隔定时弹出提醒卡片（喝了 / 稍后 10 分钟 / 跳过本次）
+          - 今日饮水进度、每日目标、完成度与近 7 天柱状图
+          - 支持午休时段免打扰、仅工作日提醒、提示音与开机自启
+          - 设置与记录仅保存在本机，不联网、不上传
+
+          ### 下载
+          - `喝水智能提醒.exe`：Windows 单文件绿色版，下载后双击即可运行，无需安装
+          - `使用说明.md`：安装与使用说明
+
+          ### 运行环境
+          Windows 7 SP1 及以上（依赖系统自带的 .NET Framework 4.x）
+          '@
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $exe $doc --title '喝水智能提醒 v1.0.0' --notes $notes
+          } else {
+            gh release upload $tag $exe $doc --clobber
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release 失败，退出码 $LASTEXITCODE" }
