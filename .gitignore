@@ -1,0 +1,9 @@
+# 构建产物
+*.exe
+src/app.ico
+
+# 本地/IDE
+.vs/
+.workbuddy/
+bin/
+obj/
