@@ -1,4 +1,6 @@
-# 发布脚本：创建/更新 GitHub Release 并上传资产（中文文件名通过 name 查询参数指定）
+# 发布脚本：创建/更新 GitHub Release 并上传资产
+# 说明：GitHub Release 的资产名称只能是 ASCII 字符（中文会被回退成 default.exe），
+#       所以仓库里的中文文件名在本脚本中映射为英文资产名后再上传。
 # 依赖环境变量：GH_TOKEN、GITHUB_REPOSITORY（GitHub Actions 会自动提供）
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -20,11 +22,14 @@ try {
     $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
     $tag = 'v1.0.0'
     $title = '喝水智能提醒 v1.0.0'
-    $files = @('喝水智能提醒.exe', '使用说明.md')
+    $assets = @(
+        @{ File = '喝水智能提醒.exe'; Name = 'DrinkWaterReminder.exe' },
+        @{ File = '使用说明.md';      Name = 'USAGE.md' }
+    )
 
-    foreach ($f in $files) {
-        $p = Join-Path $root $f
-        if (-not (Test-Path -LiteralPath $p)) { Fail "缺少发布文件：$f" }
+    foreach ($a in $assets) {
+        $p = Join-Path $root $a.File
+        if (-not (Test-Path -LiteralPath $p)) { Fail "缺少发布文件：$($a.File)" }
     }
 
     $notes = @'
@@ -39,8 +44,8 @@ try {
 - 设置与记录仅保存在本机，不联网、不上传
 
 ### 下载
-- `喝水智能提醒.exe`：Windows 单文件绿色版，下载后双击即可运行，无需安装
-- `使用说明.md`：安装与使用说明
+- `DrinkWaterReminder.exe`：喝水智能提醒主程序，Windows 单文件绿色版，下载后双击即可运行，无需安装（下载后可自行重命名为「喝水智能提醒.exe」）
+- `USAGE.md`：安装与使用说明
 
 ### 运行环境
 Windows 7 SP1 及以上（依赖系统自带的 .NET Framework 4.x）
@@ -85,23 +90,22 @@ Windows 7 SP1 及以上（依赖系统自带的 .NET Framework 4.x）
     Write-Host "Release id=$rid  $($rel.html_url)"
 
     # 2) 删除旧资产
-    foreach ($a in @($rel.assets)) {
-        if ($null -ne $a -and $a.id) {
-            $d = Invoke-WebRequest -Method Delete -Uri "$api/releases/assets/$($a.id)" -Headers $headers -SkipHttpErrorCheck
-            if ($d.StatusCode -ne 204 -and $d.StatusCode -ne 404) { Fail "删除旧资产失败：$($a.name) HTTP $($d.StatusCode) $($d.Content)" }
-            Write-Host "已移除旧资产：$($a.name)"
+    foreach ($old in @($rel.assets)) {
+        if ($null -ne $old -and $old.id) {
+            $d = Invoke-WebRequest -Method Delete -Uri "$api/releases/assets/$($old.id)" -Headers $headers -SkipHttpErrorCheck
+            if ($d.StatusCode -ne 204 -and $d.StatusCode -ne 404) { Fail "删除旧资产失败：$($old.name) HTTP $($d.StatusCode) $($d.Content)" }
+            Write-Host "已移除旧资产：$($old.name)"
         }
     }
 
-    # 3) 上传新资产（用 name 查询参数指定中文文件名）
-    foreach ($f in $files) {
-        $enc = [System.Uri]::EscapeDataString($f)
-        $up = "https://uploads.github.com/repos/$repo/releases/$rid/assets?name=$enc"
-        $full = Join-Path $root $f
+    # 3) 上传新资产
+    foreach ($a in $assets) {
+        $up = "https://uploads.github.com/repos/$repo/releases/$rid/assets?name=$($a.Name)"
+        $full = Join-Path $root $a.File
         $u = Invoke-WebRequest -Method Post -Uri $up -Headers $headers -ContentType 'application/octet-stream' -InFile $full -SkipHttpErrorCheck
-        if ($u.StatusCode -ne 201) { Fail "上传 $f 失败：HTTP $($u.StatusCode) $($u.Content)" }
+        if ($u.StatusCode -ne 201) { Fail "上传 $($a.File) 失败：HTTP $($u.StatusCode) $($u.Content)" }
         $asset = $u.Content | ConvertFrom-Json
-        if ($asset.name -ne $f) { Fail "资产名称异常：期望 [$f]，实际 [$($asset.name)]" }
+        if ($asset.name -ne $a.Name) { Fail "资产名称异常：期望 [$($a.Name)]，实际 [$($asset.name)]" }
         Write-Host "已上传：$($asset.name)（$($asset.size) 字节）"
     }
 
