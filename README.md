@@ -3,7 +3,7 @@
 一个给上班族用的 Windows 桌面喝水提醒小工具：**单文件 exe，免安装，双击即用**。
 按设定的工作时间段，定时按量提醒你喝水，并记录每天的饮水进度。
 
-> 下载：见右侧 **Releases** —— 下载 `喝水智能提醒.exe` 双击运行即可（仅需 Windows 自带的 .NET Framework 4）。
+> 下载：见右侧 **Releases** —— 下载 `DrinkWaterReminder.exe`（喝水智能提醒主程序）双击运行即可（仅需 Windows 自带的 .NET Framework 4）。
 
 ## ✨ 功能
 
@@ -18,9 +18,11 @@
 
 ## 📥 下载安装
 
-1. 打开 **Releases**，下载最新版本的 `喝水智能提醒.exe`
+1. 打开 **Releases**，下载最新版本的 `DrinkWaterReminder.exe`（即「喝水智能提醒」主程序，下载后可自行重命名为 `喝水智能提醒.exe`）
 2. 双击运行即可（单文件绿色版，无需安装）
 3. 首次运行默认开启「开机自动启动」，可在「设置 → 开机自动启动」中关闭
+
+> 说明：GitHub Release 的资产名只支持英文字符，所以发布时用 `DrinkWaterReminder.exe`，与源码构建出的 `喝水智能提醒.exe` 是同一个程序；使用说明 `USAGE.md` 即仓库中的 `使用说明.md`。
 
 ## 📖 使用说明
 
@@ -44,6 +46,7 @@
 │   ├── SettingsForm.cs      # 设置窗口
 │   └── TrayContext.cs       # 托盘图标、提醒调度、状态文案
 ├── build.ps1                # 生成图标并编译 exe
+├── scripts/publish-release.ps1  # 创建 Release 并上传资产
 ├── 使用说明.md
 └── .github/workflows/       # 推送代码自动编译并发布 Release
 ```
