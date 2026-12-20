@@ -19,12 +19,22 @@ jobs:
         shell: pwsh
         run: ./build.ps1
 
-      - name: Create or update Release
+      - name: Publish Release v1.0.0
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
           $tag = 'v1.0.0'
+          $repo = $env:GITHUB_REPOSITORY
+          $api = "https://api.github.com/repos/$repo"
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+            'User-Agent' = 'github-actions'
+          }
           $exe = '喝水智能提醒.exe'
           $doc = '使用说明.md'
           if (-not (Test-Path -LiteralPath $exe)) { throw '未找到编译产物' }
@@ -46,10 +56,33 @@ jobs:
           ### 运行环境
           Windows 7 SP1 及以上（依赖系统自带的 .NET Framework 4.x）
           '@
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe $doc --title '喝水智能提醒 v1.0.0' --notes $notes
-          } else {
-            gh release upload $tag $exe $doc --clobber
+          $payload = @{
+            tag_name = $tag
+            target_commitish = $env:GITHUB_SHA
+            name = '喝水智能提醒 v1.0.0'
+            body = $notes
+            draft = $false
+            prerelease = $false
+          } | ConvertTo-Json -Depth 4
+          $json = [System.Text.Encoding]::UTF8.GetBytes($payload)
+          $rel = $null
+          try {
+            $rel = Invoke-RestMethod -Method Get -Uri "$api/releases/tags/$tag" -Headers $headers
+            $rel = Invoke-RestMethod -Method Patch -Uri "$api/releases/$($rel.id)" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $json
+          } catch {
+            $rel = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $json
           }
-          if ($LASTEXITCODE -ne 0) { throw "gh release 失败，退出码 $LASTEXITCODE" }
+          Write-Host "release id: $($rel.id)  $($rel.html_url)"
+          foreach ($a in @($rel.assets)) {
+            if ($null -ne $a -and $a.id) {
+              Invoke-RestMethod -Method Delete -Uri "$api/releases/assets/$($a.id)" -Headers $headers
+              Write-Host "removed old asset: $($a.name)"
+            }
+          }
+          foreach ($f in @($exe, $doc)) {
+            $enc = [System.Uri]::EscapeDataString($f)
+            $up = "https://uploads.github.com/repos/$repo/releases/$($rel.id)/assets?name=$enc"
+            $resp = Invoke-RestMethod -Method Post -Uri $up -Headers $headers -ContentType 'application/octet-stream' -InFile (Join-Path (Get-Location) $f)
+            if ($resp.name -ne $f) { throw "资产名称异常：$($resp.name)" }
+            Write-Host "uploaded: $($resp.name) ($($resp.size) bytes)"
+          }
