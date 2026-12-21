@@ -22,11 +22,11 @@
 2. 双击运行即可（单文件绿色版，无需安装）
 3. 首次运行默认开启「开机自动启动」，可在「设置 → 开机自动启动」中关闭
 
-> 说明：GitHub Release 的资产名只支持英文字符，所以发布时用 `DrinkWaterReminder.exe`，与源码构建出的 `喝水智能提醒.exe` 是同一个程序；使用说明 `USAGE.md` 即仓库中的 `使用说明.md`。
+> 说明：GitHub Release 的资产名只支持英文字符，所以发布时主程序用 `DrinkWaterReminder.exe`，与源码构建出的 `喝水智能提醒.exe` 是同一个程序。
 
 ## 📖 使用说明
 
-详见 [使用说明.md](使用说明.md)
+详见 [USAGE.md](USAGE.md)
 
 ## 🛠️ 技术栈
 
@@ -47,7 +47,7 @@
 │   └── TrayContext.cs       # 托盘图标、提醒调度、状态文案
 ├── build.ps1                # 生成图标并编译 exe
 ├── scripts/publish-release.ps1  # 创建 Release 并上传资产
-├── 使用说明.md
+├── USAGE.md                 # 使用说明
 └── .github/workflows/       # 推送代码自动编译并发布 Release
 ```
 

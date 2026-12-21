@@ -1,6 +1,6 @@
 # 发布脚本：创建/更新 GitHub Release 并上传资产
 # 说明：GitHub Release 的资产名称只能是 ASCII 字符（中文会被回退成 default.exe），
-#       所以仓库里的中文文件名在本脚本中映射为英文资产名后再上传。
+#       所以发布前统一使用英文文件名：根目录的 DrinkWaterReminder.exe 与 USAGE.md。
 # 依赖环境变量：GH_TOKEN、GITHUB_REPOSITORY（GitHub Actions 会自动提供）
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -23,9 +23,15 @@ try {
     $tag = 'v1.0.0'
     $title = '喝水智能提醒 v1.0.0'
     $assets = @(
-        @{ File = '喝水智能提醒.exe'; Name = 'DrinkWaterReminder.exe' },
-        @{ File = '使用说明.md';      Name = 'USAGE.md' }
+        @{ File = 'DrinkWaterReminder.exe'; Name = 'DrinkWaterReminder.exe' },
+        @{ File = 'USAGE.md';              Name = 'USAGE.md' }
     )
+
+    # build.ps1 的输出名为中文，这里复制一份英文名用于发布（保持构建脚本不变）
+    $builtExe = Join-Path $root '喝水智能提醒.exe'
+    $releaseExe = Join-Path $root 'DrinkWaterReminder.exe'
+    if (-not (Test-Path -LiteralPath $builtExe)) { Fail '缺少编译产物：喝水智能提醒.exe' }
+    Copy-Item -LiteralPath $builtExe -Destination $releaseExe -Force
 
     foreach ($a in $assets) {
         $p = Join-Path $root $a.File
