@@ -46,8 +46,8 @@ namespace DrinkWaterReminder
         public Settings Result;
 
         private TimeStepper tsStart, tsEnd, tsLunchStart, tsLunchEnd;
-        private NumericUpDown numInterval, numCup, numGoal;
-        private ToggleSwitch swLunch, swWeekday, swSound, swAuto;
+        private NumericUpDown numInterval, numCup, numGoal, numSmall;
+        private ToggleSwitch swLunch, swWeekday, swSound, swAuto, swSmart, swSmall;
         private Chip chipCups;
         private RoundedButton btnSave, btnCancel, btnReset, btnClear;
         private Action clearHistory;
@@ -68,7 +68,7 @@ namespace DrinkWaterReminder
 
             Text = "设置 - 喝水智能提醒";
             FormBorderStyle = FormBorderStyle.None;
-            ClientSize = new Size(520, 660);
+            ClientSize = new Size(520, 750);
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
             BackColor = Theme.BgStart;
@@ -84,41 +84,50 @@ namespace DrinkWaterReminder
             MakeLabel("至", 354, 140, 20, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleCenter);
             tsEnd = MakeStepper(378, 140, 98);
 
-            MakeLabel("提醒间隔", 46, 184, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            MakeLabel("大提醒间隔", 46, 184, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
             numInterval = MakeNumBox(252, 184, 98, 5, 240, 5);
             MakeLabel("分钟", 358, 184, 60, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleLeft);
 
-            MakeLabel("每次喝水量", 46, 228, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
-            numCup = MakeNumBox(252, 228, 98, 50, 1000, 50);
-            MakeLabel("ml", 358, 228, 50, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleLeft);
+            MakeLabel("小提醒（轻提示）", 46, 228, 200, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            swSmall = MakeToggle(252, 228);
+            swSmall.CheckedChanged += delegate { UpdateSmallEnabled(); };
+            numSmall = MakeNumBox(316, 228, 70, 5, 60, 5);
+            MakeLabel("分钟", 394, 228, 50, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleLeft);
 
-            MakeLabel("每日目标", 46, 272, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
-            numGoal = MakeNumBox(252, 272, 98, 200, 5000, 100);
-            MakeLabel("ml", 358, 272, 40, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleLeft);
+            MakeLabel("每次喝水量", 46, 272, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            numCup = MakeNumBox(252, 272, 98, 50, 1000, 50);
+            MakeLabel("ml", 358, 272, 50, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleLeft);
+
+            MakeLabel("每日目标", 46, 316, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            numGoal = MakeNumBox(252, 316, 98, 200, 5000, 100);
+            MakeLabel("ml", 358, 316, 40, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleLeft);
 
             chipCups = new Chip();
             chipCups.Text = "≈ 8 杯";
-            chipCups.Location = new Point(398, 277);
+            chipCups.Location = new Point(398, 321);
             chipCups.Size = new Size(74, 24);
             chipCups.BackColor = Color.White;
             Controls.Add(chipCups);
 
             // ---------------- 卡片 2：午休与启动 ----------------
-            swLunch = MakeToggle(44, 392);
+            swLunch = MakeToggle(44, 436);
             swLunch.CheckedChanged += delegate { UpdateLunchEnabled(); };
-            MakeLabel("午休时段不提醒", 100, 388, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
-            tsLunchStart = MakeStepper(252, 388, 98);
-            MakeLabel("至", 354, 388, 20, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleCenter);
-            tsLunchEnd = MakeStepper(378, 388, 98);
+            MakeLabel("午休时段不提醒", 100, 432, 150, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            tsLunchStart = MakeStepper(252, 432, 98);
+            MakeLabel("至", 354, 432, 20, 34, FSuffix, Theme.TextGray, ContentAlignment.MiddleCenter);
+            tsLunchEnd = MakeStepper(378, 432, 98);
 
-            swWeekday = MakeToggle(44, 436);
-            MakeLabel("仅工作日提醒（周一至周五）", 100, 432, 300, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            swWeekday = MakeToggle(44, 480);
+            MakeLabel("仅工作日提醒（周一至周五）", 100, 476, 300, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
 
-            swSound = MakeToggle(44, 480);
-            MakeLabel("提醒时播放提示音", 100, 476, 240, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            swSound = MakeToggle(44, 524);
+            MakeLabel("提醒时播放提示音", 100, 520, 240, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
 
-            swAuto = MakeToggle(44, 524);
-            MakeLabel("开机自动启动", 100, 520, 240, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+            swAuto = MakeToggle(44, 568);
+            MakeLabel("开机自动启动", 100, 564, 240, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
+
+            swSmart = MakeToggle(44, 612);
+            MakeLabel("忘记喝水时自动平摊（避免最后猛喝）", 100, 608, 380, 34, FRow, Theme.TextBody, ContentAlignment.MiddleLeft);
 
             // ---------------- 底部按钮 ----------------
             Color bgBottom = Color.FromArgb(237, 241, 255);
@@ -129,7 +138,7 @@ namespace DrinkWaterReminder
             btnSave.TextColor = Color.White;
             btnSave.Font = Theme.F(10.5f, true);
             btnSave.Radius = 21;
-            btnSave.Location = new Point(24, 582);
+            btnSave.Location = new Point(24, 672);
             btnSave.Size = new Size(150, 42);
             btnSave.BackColor = bgBottom;
             btnSave.Click += delegate { OnSave(); };
@@ -143,7 +152,7 @@ namespace DrinkWaterReminder
             btnCancel.OutlineColor = Color.FromArgb(214, 220, 240);
             btnCancel.Font = Theme.F(10.5f, true);
             btnCancel.Radius = 21;
-            btnCancel.Location = new Point(186, 582);
+            btnCancel.Location = new Point(186, 672);
             btnCancel.Size = new Size(96, 42);
             btnCancel.BackColor = bgBottom;
             btnCancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
@@ -156,7 +165,7 @@ namespace DrinkWaterReminder
             btnReset.TextColor = Theme.BrandBlue;
             btnReset.Font = Theme.F(9f, true);
             btnReset.Radius = 18;
-            btnReset.Location = new Point(318, 585);
+            btnReset.Location = new Point(318, 675);
             btnReset.Size = new Size(84, 36);
             btnReset.BackColor = bgBottom;
             btnReset.Click += delegate { Fill(new Settings()); };
@@ -169,7 +178,7 @@ namespace DrinkWaterReminder
             btnClear.TextColor = Theme.Red;
             btnClear.Font = Theme.F(9f, true);
             btnClear.Radius = 18;
-            btnClear.Location = new Point(408, 585);
+            btnClear.Location = new Point(408, 675);
             btnClear.Size = new Size(88, 36);
             btnClear.BackColor = bgBottom;
             btnClear.Click += delegate { OnClear(); };
@@ -276,14 +285,14 @@ namespace DrinkWaterReminder
             Gfx.Text(g, "提醒设置", FHead, Theme.TextDark, new RectangleF(28, 16, 300, 34), Gfx.Near, Gfx.Center);
             Gfx.Text(g, "修改后点击「保存并应用」立即生效", FHeadSub, Theme.TextGray, new RectangleF(30, 50, 360, 20), Gfx.Near, Gfx.Center);
 
-            Gfx.Card(g, new RectangleF(24, 92, 472, 232), 16f, Color.White, Theme.CardBorder, true);
+            Gfx.Card(g, new RectangleF(24, 92, 472, 276), 16f, Color.White, Theme.CardBorder, true);
             Gfx.Text(g, "提醒计划", FCardTitle, Theme.TextDark, new RectangleF(46, 104, 200, 24), Gfx.Near, Gfx.Center);
 
-            Gfx.Card(g, new RectangleF(24, 338, 472, 226), 16f, Color.White, Theme.CardBorder, true);
-            Gfx.Text(g, "午休与启动", FCardTitle, Theme.TextDark, new RectangleF(46, 350, 200, 24), Gfx.Near, Gfx.Center);
+            Gfx.Card(g, new RectangleF(24, 382, 472, 270), 16f, Color.White, Theme.CardBorder, true);
+            Gfx.Text(g, "午休与启动", FCardTitle, Theme.TextDark, new RectangleF(46, 394, 200, 24), Gfx.Near, Gfx.Center);
 
             Gfx.Text(g, "设置与记录仅保存在本机（%APPDATA%\\喝水智能提醒），不会上传。", FTip, Theme.TextGray,
-                new RectangleF(24, 630, 472, 18), Gfx.Center, Gfx.Center);
+                new RectangleF(24, 720, 472, 18), Gfx.Center, Gfx.Center);
             DrawClose(g);
         }
 
@@ -371,6 +380,8 @@ namespace DrinkWaterReminder
             tsStart.Minutes = s.WorkStartMinutes;
             tsEnd.Minutes = s.WorkEndMinutes;
             numInterval.Value = ClampDec(s.IntervalMinutes, numInterval.Minimum, numInterval.Maximum);
+            swSmall.Checked = s.SmallReminderEnabled;
+            numSmall.Value = ClampDec(s.SmallReminderMinutes, numSmall.Minimum, numSmall.Maximum);
             numCup.Value = ClampDec(s.CupMl, numCup.Minimum, numCup.Maximum);
             numGoal.Value = ClampDec(s.DailyGoalMl, numGoal.Minimum, numGoal.Maximum);
             swLunch.Checked = s.LunchEnabled;
@@ -379,7 +390,9 @@ namespace DrinkWaterReminder
             swWeekday.Checked = s.WeekdayOnly;
             swSound.Checked = s.SoundEnabled;
             swAuto.Checked = s.AutoStart;
+            swSmart.Checked = s.SmartPacing;
             UpdateLunchEnabled();
+            UpdateSmallEnabled();
             UpdateHint();
         }
 
@@ -387,6 +400,11 @@ namespace DrinkWaterReminder
         {
             tsLunchStart.Enabled = swLunch.Checked;
             tsLunchEnd.Enabled = swLunch.Checked;
+        }
+
+        private void UpdateSmallEnabled()
+        {
+            numSmall.Enabled = swSmall.Checked;
         }
 
         private void UpdateHint()
@@ -418,6 +436,8 @@ namespace DrinkWaterReminder
             s.WorkStartMinutes = ws;
             s.WorkEndMinutes = we;
             s.IntervalMinutes = (int)numInterval.Value;
+            s.SmallReminderEnabled = swSmall.Checked;
+            s.SmallReminderMinutes = (int)numSmall.Value;
             s.CupMl = (int)numCup.Value;
             s.DailyGoalMl = (int)numGoal.Value;
             s.LunchEnabled = swLunch.Checked;
@@ -426,6 +446,7 @@ namespace DrinkWaterReminder
             s.WeekdayOnly = swWeekday.Checked;
             s.SoundEnabled = swSound.Checked;
             s.AutoStart = swAuto.Checked;
+            s.SmartPacing = swSmart.Checked;
             Result = s;
             DialogResult = DialogResult.OK;
             Close();

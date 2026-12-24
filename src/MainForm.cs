@@ -54,7 +54,7 @@ namespace DrinkWaterReminder
             if (t == statusText) return;
             statusText = t;
             if (t.Contains("暂停")) statusDot = Theme.Orange;
-            else if (t.Contains("休息") || t.Contains("非工作")) statusDot = Theme.BrandViolet;
+            else if (t.Contains("休息") || t.Contains("非工作") || t.Contains("结束")) statusDot = Theme.BrandViolet;
             else statusDot = Theme.Success;
             Invalidate();
         }
@@ -181,6 +181,8 @@ namespace DrinkWaterReminder
         private Dictionary<string, DayRecord> history;
         private DateTime today = DateTime.Today;
         private int targetCups = 8;
+        private int goalMl = 2000;
+        private int cupMl = 250;
 
         public WeekChart()
         {
@@ -189,11 +191,13 @@ namespace DrinkWaterReminder
             BackColor = Color.White;
         }
 
-        public void Bind(Dictionary<string, DayRecord> h, DateTime todayDate, int target)
+        public void Bind(Dictionary<string, DayRecord> h, DateTime todayDate, int target, int goal, int cup)
         {
             history = h;
             today = todayDate;
             targetCups = Math.Max(1, target);
+            goalMl = Math.Max(1, goal);
+            cupMl = Math.Max(1, cup);
             Invalidate();
         }
 
@@ -218,12 +222,13 @@ namespace DrinkWaterReminder
                 DateTime d = today.AddDays(-6 + i);
                 string key = d.ToString("yyyy-MM-dd");
                 DayRecord rec;
-                int cups = 0;
-                if (history.TryGetValue(key, out rec) && rec != null) cups = rec.Cups;
+                int ml = 0;
+                if (history.TryGetValue(key, out rec) && rec != null) ml = Math.Max(0, rec.Ml);
+                int cups = ml <= 0 ? 0 : Math.Max(1, (int)Math.Round(ml / (double)cupMl, MidpointRounding.AwayFromZero));
 
                 float cx = colW * i + colW / 2f;
                 bool isToday = i == 6;
-                bool done = cups >= targetCups && cups > 0;
+                bool done = ml >= goalMl && ml > 0;
 
                 if (isToday)
                 {
@@ -245,7 +250,7 @@ namespace DrinkWaterReminder
                 }
                 if (cups > 0)
                 {
-                    double ratio = Math.Min(1.0, cups / (double)targetCups);
+                    double ratio = Math.Min(1.0, ml / (double)goalMl);
                     float fh = (float)(barH * ratio);
                     if (fh < barW) fh = Math.Min(barW, barH);
                     if (done) fh = barH;
@@ -286,6 +291,7 @@ namespace DrinkWaterReminder
         private Settings settings = new Settings();
         private int cups;
         private int ml;
+        private int goalMl = 2000;
         private int targetCups = 8;
         private string nextText = "";
         private Dictionary<string, DayRecord> history = new Dictionary<string, DayRecord>();
@@ -357,19 +363,20 @@ namespace DrinkWaterReminder
             this.settings = s;
             this.cups = cups;
             this.ml = ml;
+            this.goalMl = Math.Max(1, s.DailyGoalMl);
             this.targetCups = Math.Max(1, targetCups);
             this.nextText = nextText ?? "";
             this.history = history ?? new Dictionary<string, DayRecord>();
             this.today = today;
             btnAdd.Text = string.Format("我现在喝了一杯（+{0} ml）", s.CupMl);
             sidebar.SetStatus(statusText);
-            chart.Bind(this.history, today, this.targetCups);
+            chart.Bind(this.history, today, this.targetCups, this.goalMl, Math.Max(1, s.CupMl));
             Invalidate();
         }
 
         private int Pct
         {
-            get { return targetCups > 0 ? Math.Min(100, (int)Math.Round(cups * 100.0 / targetCups)) : 0; }
+            get { return goalMl > 0 ? Math.Min(100, (int)Math.Round(ml * 100.0 / goalMl)) : 0; }
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -502,13 +509,12 @@ namespace DrinkWaterReminder
             }
 
             Gfx.Text(g, "今日饮水进度", FHeroSmall, Color.FromArgb(232, 255, 255, 255), new RectangleF(hr.X + 26, hr.Y + 14, 240, 20), Gfx.Near, Gfx.Center);
-            int shown = Math.Min(cups, targetCups);
-            string big = string.Format("{0} / {1} 杯", shown, targetCups);
+            string big = string.Format("{0} / {1} ml", ml, goalMl);
             Gfx.Text(g, big, FHeroBig, Color.White, new RectangleF(hr.X + 22, hr.Y + 32, 420, 50), Gfx.Near, Gfx.Center);
-            string subHero = cups >= targetCups
+            string subHero = ml >= goalMl
                 ? "今日目标已完成，太棒了！"
-                : string.Format("已喝 {0} ml · 还差 {1} 杯达标", ml, Math.Max(0, targetCups - cups));
-            Gfx.Text(g, subHero, FHeroSub, Color.FromArgb(226, 255, 255, 255), new RectangleF(hr.X + 26, hr.Y + 90, 420, 22), Gfx.Near, Gfx.Center);
+                : string.Format("已喝 {0} 杯 · 还差 {1} ml 达标", cups, Math.Max(0, goalMl - ml));
+            Gfx.Text(g, subHero, FHeroSub, Color.FromArgb(226, 255, 255, 255), new RectangleF(hr.X + 26, hr.Y + 90, 440, 22), Gfx.Near, Gfx.Center);
 
             float barX = hr.X + 26, barY = hr.Y + 124, barW = 600, barH = 12;
             using (GraphicsPath tp = Theme.RoundRectF(new RectangleF(barX, barY, barW, barH), 6f))
@@ -587,7 +593,7 @@ namespace DrinkWaterReminder
             }
             Gfx.IconClock(g, new RectangleF(chip.X + 11, chip.Y + 11, 22, 22), Theme.Orange);
             Gfx.Text(g, "下一次提醒", FCardCaption, Theme.TextGray, new RectangleF(ar.X + 80, ar.Y + 16, 220, 20), Gfx.Near, Gfx.Center);
-            Gfx.Text(g, nextText, FCardValue, Theme.TextDark, new RectangleF(ar.X + 80, ar.Y + 38, 312, 30), Gfx.Near, Gfx.Center);
+            Gfx.Text(g, nextText, FCardValue, Theme.TextDark, new RectangleF(ar.X + 80, ar.Y + 38, 320, 30), Gfx.Near, Gfx.Center);
         }
 
         private void DrawWeekFrame(Graphics g)

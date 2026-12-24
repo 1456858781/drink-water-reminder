@@ -22,6 +22,9 @@ namespace DrinkWaterReminder
         public bool WeekdayOnly = true;            // 仅工作日提醒
         public bool SoundEnabled = true;           // 提示音
         public bool AutoStart = true;              // 开机自动启动
+        public bool SmartPacing = true;            // 忘记喝水时自动把落下的量平摊到后面的提醒
+        public bool SmallReminderEnabled = true;   // 两次大提醒之间的小提醒（轻提示）
+        public int SmallReminderMinutes = 10;      // 小提醒间隔（分钟）
     }
 
     public class DayRecord
@@ -68,6 +71,7 @@ namespace DrinkWaterReminder
             s.LunchStartMinutes = Clamp(s.LunchStartMinutes, 0, 1439);
             s.LunchEndMinutes = Clamp(s.LunchEndMinutes, 0, 1439);
             if (s.LunchEndMinutes <= s.LunchStartMinutes) s.LunchEndMinutes = Math.Min(1439, s.LunchStartMinutes + 30);
+            s.SmallReminderMinutes = Clamp(s.SmallReminderMinutes, 5, 120);
             return s;
         }
 
@@ -156,20 +160,26 @@ namespace DrinkWaterReminder
             return Math.Max(1, (int)Math.Ceiling(s.DailyGoalMl / (double)cup));
         }
 
+        /// <summary>下班前多少分钟不再安排新的提醒，留出消化时间，避免临下班猛喝</summary>
+        public const int EndBufferMinutes = 30;
+
+        private static int ClampMinute(int v) { return Math.Max(0, Math.Min(1439, v)); }
+
         public static bool InLunch(Settings s, TimeSpan t)
         {
             if (!s.LunchEnabled) return false;
             return t >= TimeSpan.FromMinutes(s.LunchStartMinutes) && t < TimeSpan.FromMinutes(s.LunchEndMinutes);
         }
 
-        /// <summary>今天所有提醒时间点（从工作开始时间起，每 interval 分钟一个，跳过午休）</summary>
+        /// <summary>今天所有大提醒时间点（从上班后一个 interval 开始，即 9:00 上班首次为 9:45，跳过午休，且不晚于下班前 30 分钟）</summary>
         public static List<TimeSpan> GetSlots(Settings s)
         {
             List<TimeSpan> list = new List<TimeSpan>();
-            int start = Math.Max(0, Math.Min(1439, s.WorkStartMinutes));
-            int end = Math.Max(start, Math.Min(1439, s.WorkEndMinutes));
+            int start = ClampMinute(s.WorkStartMinutes);
+            int end = ClampMinute(s.WorkEndMinutes);
+            int last = Math.Max(start, end - EndBufferMinutes);
             int step = Math.Max(1, s.IntervalMinutes);
-            for (int m = start; m <= end; m += step)
+            for (int m = start + step; m <= last; m += step)
             {
                 TimeSpan t = TimeSpan.FromMinutes(m);
                 if (InLunch(s, t)) continue;
@@ -200,6 +210,127 @@ namespace DrinkWaterReminder
                 if (t > now) return t;
             }
             return null;
+        }
+
+        /// <summary>
+        /// 小提醒时间点：从工作开始时间起每 SmallReminderMinutes 分钟一次（第一次在上班后一个间隔），
+        /// 跳过午休、下班前缓冲时段，以及与「大提醒」完全重合的时间点。
+        /// </summary>
+        public static List<TimeSpan> GetSmallSlots(Settings s)
+        {
+            List<TimeSpan> list = new List<TimeSpan>();
+            if (!s.SmallReminderEnabled) return list;
+            int start = ClampMinute(s.WorkStartMinutes);
+            int end = ClampMinute(s.WorkEndMinutes);
+            int last = Math.Max(start, end - EndBufferMinutes);
+            int step = Math.Max(1, s.SmallReminderMinutes);
+
+            HashSet<int> big = new HashSet<int>();
+            foreach (TimeSpan t in GetSlots(s)) big.Add((int)t.TotalMinutes);
+
+            for (int m = start + step; m <= last; m += step)
+            {
+                if (big.Contains(m)) continue;
+                TimeSpan t = TimeSpan.FromMinutes(m);
+                if (InLunch(s, t)) continue;
+                list.Add(t);
+            }
+            return list;
+        }
+
+        /// <summary>已经到点、最新的一班小提醒；没有则返回 TimeSpan.MinValue</summary>
+        public static TimeSpan LatestSmallSlotDue(Settings s, TimeSpan now)
+        {
+            TimeSpan best = TimeSpan.MinValue;
+            bool found = false;
+            foreach (TimeSpan t in GetSmallSlots(s))
+            {
+                if (t <= now) { best = t; found = true; }
+                else break;
+            }
+            return found ? best : TimeSpan.MinValue;
+        }
+    }
+
+    /// <summary>某一次提醒的饮水建议</summary>
+    public class PaceAdvice
+    {
+        public int SuggestedMl;   // 本次建议喝多少
+        public int RemainingMl;   // 距离今日目标还差多少
+        public int SlotsLeft;     // 包含当前这一班在内，今天还剩几次提醒
+        public int MaxSingleMl;   // 单次建议上限（防止一次猛喝）
+        public bool CatchUp;      // 本次建议量大于常规杯量（落下的量正在被平摊）
+        public bool CanFinish;    // 按单次上限平摊，今天剩余提醒次数内是否还喝得完
+    }
+
+    /// <summary>
+    /// 弹性补水节奏：
+    /// - 每次提醒按「剩余水量 ÷ 剩余提醒次数」给出建议量，忘记喝时自动把落下的量平摊到后面的提醒；
+    /// - 单次建议不超过上限（默认杯量 250ml 时上限 350ml），不把落下的量合并成一次猛喝；
+    /// - 如果时间已经不够，不再加量硬凑，提示喝多少算多少、没喝完的不用补。
+    /// </summary>
+    public static class Pace
+    {
+        public static int RoundUp50(double ml)
+        {
+            return (int)(Math.Ceiling(ml / 50.0) * 50.0);
+        }
+
+        public static int MaxSingleMl(Settings s)
+        {
+            int cup = Math.Max(1, s.CupMl);
+            int relaxed = RoundUp50(cup * 1.4);
+            return Math.Max(cup, Math.Min(400, relaxed));
+        }
+
+        /// <summary>fromTime 为当前这一班提醒的时间（或当前时刻）</summary>
+        public static PaceAdvice Advise(Settings s, int drunkMl, TimeSpan fromTime)
+        {
+            int goal = Math.Max(1, s.DailyGoalMl);
+            int cup = Math.Max(1, s.CupMl);
+            int maxSingle = MaxSingleMl(s);
+            int remaining = Math.Max(0, goal - drunkMl);
+
+            List<TimeSpan> slots = Schedule.GetSlots(s);
+            TimeSpan from = TimeSpan.FromMinutes(Math.Floor(fromTime.TotalMinutes));
+            int left = 0;
+            foreach (TimeSpan t in slots)
+            {
+                if (t >= from) left++;
+            }
+
+            PaceAdvice a = new PaceAdvice();
+            a.RemainingMl = remaining;
+            a.SlotsLeft = left;
+            a.MaxSingleMl = maxSingle;
+            if (remaining <= 0)
+            {
+                a.SuggestedMl = 0;
+                a.CanFinish = true;
+                return a;
+            }
+            if (left <= 0) left = 1;
+
+            int suggest;
+            int cap;
+            if (s.SmartPacing)
+            {
+                double ideal = remaining / (double)left;
+                suggest = ideal <= cup ? cup : RoundUp50(ideal);
+                suggest = Math.Min(suggest, maxSingle);
+                cap = maxSingle;
+            }
+            else
+            {
+                suggest = cup;
+                cap = cup;
+            }
+            suggest = Math.Max(1, Math.Min(suggest, remaining));
+
+            a.SuggestedMl = suggest;
+            a.CatchUp = suggest > cup;
+            a.CanFinish = remaining <= left * cap;
+            return a;
         }
     }
 }

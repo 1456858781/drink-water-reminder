@@ -17,16 +17,20 @@ namespace DrinkWaterReminder
         private ToolStripMenuItem miProgress, miPause, miSettings, miExit;
         private System.Windows.Forms.Timer timer;
         private ReminderForm card;
+        private SmallReminderForm smallToast;
         private MainForm main;
 
         private DateTime currentDay;
         private DateTime lastProcessedSlot = DateTime.MinValue;
+        private DateTime lastProcessedSmallSlot = DateTime.MinValue;
+        private DateTime lastDrinkAt = DateTime.MinValue;
         private bool snoozePending;
         private DateTime snoozedUntil;
         private int snoozeCount;
         private bool paused;
         private DateTime pausedUntil;
         private bool hiddenTipShown;
+        private int lastSuggestedMl;
 
         public TrayContext()
         {
@@ -97,30 +101,33 @@ namespace DrinkWaterReminder
             {
                 currentDay = now.Date;
                 lastProcessedSlot = DateTime.MinValue;
+                lastProcessedSmallSlot = DateTime.MinValue;
+                lastDrinkAt = DateTime.MinValue;
                 snoozePending = false;
                 snoozeCount = 0;
                 if (card != null && card.Visible) card.Hide();
+                HideSmall();
                 Store.SaveHistory(history, currentDay);
             }
 
             if (paused && now >= pausedUntil) paused = false;
 
-            int target = Schedule.TargetCups(settings);
+            bool goalDone = TodayMl >= settings.DailyGoalMl;
             bool workday = Schedule.IsWorkday(settings, now);
             TimeSpan startTs = TimeSpan.FromMinutes(settings.WorkStartMinutes);
             TimeSpan endTs = TimeSpan.FromMinutes(settings.WorkEndMinutes);
             TimeSpan nowTs = now.TimeOfDay;
-            bool inWindow = workday && nowTs >= startTs && nowTs <= endTs.Add(TimeSpan.FromMinutes(1));
+            bool inWindow = workday && nowTs >= startTs && nowTs <= endTs;
 
             // 稍后到点
             if (snoozePending && now >= snoozedUntil && !paused)
             {
                 snoozePending = false;
-                if (inWindow && TodayCups < target) ShowReminder(snoozeCount >= 2);
+                if (inWindow && !goalDone) ShowReminder(snoozeCount >= 2, nowTs);
             }
 
             // 新的提醒时间点
-            if (!paused && inWindow && TodayCups < target)
+            if (!paused && inWindow && !goalDone)
             {
                 TimeSpan due = Schedule.LatestSlotDue(settings, nowTs);
                 if (due != TimeSpan.MinValue)
@@ -131,7 +138,7 @@ namespace DrinkWaterReminder
                         lastProcessedSlot = slotDt;
                         snoozePending = false;
                         snoozeCount = 0;
-                        ShowReminder(false);
+                        ShowReminder(false, due);
                     }
                 }
             }
@@ -139,30 +146,76 @@ namespace DrinkWaterReminder
             {
                 if (card != null && card.Visible)
                 {
-                    bool shouldHide = paused || TodayCups >= target || !workday ||
-                                      nowTs > endTs.Add(TimeSpan.FromHours(2)) ||
-                                      (workday && nowTs < startTs);
+                    bool shouldHide = paused || goalDone || !workday || nowTs > endTs || nowTs < startTs;
                     if (shouldHide) card.Hide();
                 }
-                if (paused || !workday || nowTs > endTs || TodayCups >= target) snoozePending = false;
+                if (paused || !workday || nowTs > endTs || goalDone) snoozePending = false;
+            }
+
+            // 小提醒：两次大提醒之间的轻提示，大卡片正在显示 / 稍后等待中 / 暂停 / 已达标时不打扰
+            bool bigCardVisible = card != null && card.Visible;
+            if (!paused && inWindow && !goalDone && !snoozePending && !bigCardVisible && settings.SmallReminderEnabled)
+            {
+                TimeSpan smallDue = Schedule.LatestSmallSlotDue(settings, nowTs);
+                if (smallDue != TimeSpan.MinValue)
+                {
+                    DateTime smallDt = now.Date + smallDue;
+                    if (smallDt > lastProcessedSmallSlot)
+                    {
+                        lastProcessedSmallSlot = smallDt;
+                        bool justDrank = lastDrinkAt != DateTime.MinValue &&
+                                         (now - lastDrinkAt).TotalMinutes < Math.Max(1, settings.SmallReminderMinutes - 1);
+                        if (!justDrank) ShowSmallReminder(now);
+                    }
+                }
+            }
+            else
+            {
+                if (paused || goalDone || !workday || nowTs > endTs || nowTs < startTs || !settings.SmallReminderEnabled)
+                {
+                    HideSmall();
+                }
             }
 
             RefreshMain();
             UpdateTrayText();
         }
 
-        private void ShowReminder(bool prominent)
+        private void ShowSmallReminder(DateTime now)
         {
+            if (card != null && card.Visible) return;
+            if (smallToast == null || smallToast.IsDisposed)
+            {
+                smallToast = new SmallReminderForm();
+                smallToast.Clicked += delegate { ShowMain(); };
+            }
+            TimeSpan? nextBig = Schedule.NextSlotAfter(settings, now.TimeOfDay);
+            smallToast.SetContent(TodayMl, settings.DailyGoalMl, nextBig.HasValue ? Fmt(nextBig.Value) : "");
+            smallToast.ShowToast();
+        }
+
+        private void HideSmall()
+        {
+            if (smallToast != null && smallToast.Visible) smallToast.Hide();
+        }
+
+        private void ShowReminder(bool prominent, TimeSpan fromTime)
+        {
+            PaceAdvice advice = Pace.Advise(settings, TodayMl, fromTime);
+            if (advice.SuggestedMl <= 0) return;
+            HideSmall();
+            lastSuggestedMl = advice.SuggestedMl;
+
             int target = Schedule.TargetCups(settings);
             int cupNo = Math.Min(TodayCups + 1, target);
             if (card == null || card.IsDisposed)
             {
                 card = new ReminderForm();
-                card.DrinkClicked += delegate { AddCup(); };
+                card.DrinkClicked += delegate { AddDrink(lastSuggestedMl > 0 ? lastSuggestedMl : settings.CupMl); };
                 card.SnoozeClicked += delegate { DoSnooze(); };
                 card.SkipClicked += delegate { DoSkip(); };
             }
-            card.SetContent(cupNo, target, settings.CupMl, TodayCups, TodayMl, settings.DailyGoalMl, prominent);
+            card.SetContent(cupNo, target, advice, TodayCups, TodayMl, settings.DailyGoalMl, prominent);
             card.ShowCard();
             if (settings.SoundEnabled)
             {
@@ -171,19 +224,24 @@ namespace DrinkWaterReminder
         }
 
         // ---------- 提醒卡片动作 ----------
-        private void AddCup()
+        private void AddDrink(int amountMl)
         {
+            if (amountMl <= 0) return;
             DayRecord r = TodayRec();
+            int goal = settings.DailyGoalMl;
+            bool wasDone = r.Ml >= goal;
             r.Cups += 1;
-            r.Ml += settings.CupMl;
+            r.Ml += amountMl;
             Store.SaveHistory(history, currentDay);
 
             snoozePending = false;
             snoozeCount = 0;
+            lastSuggestedMl = 0;
+            lastDrinkAt = DateTime.Now;
+            HideSmall();
             if (card != null && card.Visible) card.Hide();
 
-            int target = Schedule.TargetCups(settings);
-            if (r.Cups == target && tray != null)
+            if (!wasDone && r.Ml >= goal && tray != null)
             {
                 try { tray.ShowBalloonTip(5000, "喝水智能提醒", "今日饮水目标已达成，太棒了！", ToolTipIcon.Info); } catch { }
             }
@@ -204,6 +262,7 @@ namespace DrinkWaterReminder
         {
             snoozePending = false;
             snoozeCount = 0;
+            lastProcessedSmallSlot = DateTime.Now; // 刚跳过，不要让 10 分钟小提醒马上补一个
             if (card != null) card.Hide();
             RefreshMain();
         }
@@ -214,7 +273,7 @@ namespace DrinkWaterReminder
             if (main == null || main.IsDisposed)
             {
                 main = new MainForm();
-                main.AddCupClicked += delegate { AddCup(); };
+                main.AddCupClicked += delegate { AddDrink(settings.CupMl); };
                 main.SettingsClicked += delegate { OpenSettings(); };
                 main.ExitClicked += delegate { ExitApp(); };
                 main.HiddenToTray += delegate
@@ -242,14 +301,18 @@ namespace DrinkWaterReminder
         /// <summary>左侧状态卡片文字</summary>
         private string GetStatusText(DateTime now)
         {
-            int target = Schedule.TargetCups(settings);
             if (paused) return "提醒已暂停";
-            if (TodayCups >= target) return "今日已达标";
+            if (TodayMl >= settings.DailyGoalMl) return "今日已达标";
             if (!Schedule.IsWorkday(settings, now)) return "休息日 · 不提醒";
             TimeSpan start = TimeSpan.FromMinutes(settings.WorkStartMinutes);
             TimeSpan end = TimeSpan.FromMinutes(settings.WorkEndMinutes);
-            if (now.TimeOfDay < start || now.TimeOfDay > end.Add(TimeSpan.FromMinutes(1))) return "非工作时段";
+            if (now.TimeOfDay < start || now.TimeOfDay > end) return "非工作时段";
             if (snoozePending) return "稍后提醒中";
+            if (card != null && card.Visible) return "正在提醒";
+            TimeSpan? next = Schedule.NextSlotAfter(settings, now.TimeOfDay);
+            if (!next.HasValue) return "今日提醒已结束";
+            PaceAdvice a = Pace.Advise(settings, TodayMl, now.TimeOfDay);
+            if (!a.CanFinish) return "量力而行 · 别硬喝";
             return "自动提醒中";
         }
 
@@ -271,8 +334,8 @@ namespace DrinkWaterReminder
         /// <summary>主界面「下一次提醒」卡片里的值文字（不带前缀，界面已有标题）</summary>
         private string GetNextText(DateTime now)
         {
-            int target = Schedule.TargetCups(settings);
-            if (TodayCups >= target) return "今日已达标，明天继续保持";
+            int goal = settings.DailyGoalMl;
+            if (TodayMl >= goal) return "今日已达标，明天继续保持";
             if (paused) return "已暂停，将于 " + pausedUntil.ToString("HH:mm") + " 恢复";
             if (snoozePending) return "已稍后，将于 " + snoozedUntil.ToString("HH:mm") + " 再次提醒";
             if (!Schedule.IsWorkday(settings, now)) return "今天是休息日，不提醒";
@@ -282,37 +345,43 @@ namespace DrinkWaterReminder
             {
                 return Fmt(start) + "（" + MinutesText(start - now.TimeOfDay) + "后）";
             }
-            if (now.TimeOfDay > end.Add(TimeSpan.FromMinutes(1)))
+            if (now.TimeOfDay > end)
             {
                 DateTime nd = now.Date.AddDays(1);
                 while (!Schedule.IsWorkday(settings, nd)) nd = nd.AddDays(1);
-                return "今天已结束，下次 " + nd.ToString("M月d日") + " " + Fmt(start);
+                if (nd == now.Date.AddDays(1)) return "今天结束，没喝完的不用补，明天 " + Fmt(start);
+                return "今天结束，没喝完的不用补，下次 " + nd.ToString("M月d日") + " " + Fmt(start);
             }
             if (card != null && card.Visible)
             {
-                return "正在提醒：第 " + Math.Min(TodayCups + 1, target) + " / " + target + " 杯";
+                PaceAdvice cur = Pace.Advise(settings, TodayMl, now.TimeOfDay);
+                if (cur.SuggestedMl > 0) return "正在提醒：本次建议 " + cur.SuggestedMl + " ml";
+                return "正在提醒";
             }
             TimeSpan? next = Schedule.NextSlotAfter(settings, now.TimeOfDay);
             if (next.HasValue)
             {
-                return Fmt(next.Value) + "（" + MinutesText(next.Value - now.TimeOfDay) + "后）";
+                PaceAdvice a = Pace.Advise(settings, TodayMl, next.Value);
+                string tail = a.SuggestedMl > 0 ? " · 建议 " + a.SuggestedMl + " ml" : "";
+                return Fmt(next.Value) + "（" + MinutesText(next.Value - now.TimeOfDay) + "后）" + tail;
             }
-            return "今天工作时段已结束";
+            return "今天提醒已结束，没喝完的不用补";
         }
 
         // ---------- 托盘菜单 / 气泡 ----------
         private void UpdateMenuTexts()
         {
-            int target = Schedule.TargetCups(settings);
-            miProgress.Text = string.Format("今日进度：{0}/{1} 杯（打开主界面）", Math.Min(TodayCups, target), target);
+            int goal = settings.DailyGoalMl;
+            miProgress.Text = string.Format("今日进度：{0} / {1} ml（打开主界面）", Math.Min(TodayMl, goal), goal);
             miPause.Text = paused ? "恢复提醒（暂停至 " + pausedUntil.ToString("HH:mm") + "）" : "暂停提醒 1 小时";
         }
 
         private void UpdateTrayText()
         {
             if (tray == null) return;
-            int target = Schedule.TargetCups(settings);
-            string t = string.Format("喝水智能提醒\n今日 {0}/{1} 杯 · {2}ml", Math.Min(TodayCups, target), target, TodayMl);
+            int goal = settings.DailyGoalMl;
+            string t = string.Format("喝水智能提醒\n今日 {0}/{1} ml · 已喝 {2} 杯", Math.Min(TodayMl, goal), goal, TodayCups);
+            if (TodayMl >= goal) t += "\n今日已达标";
             if (paused) t += "\n提醒已暂停";
             try { tray.Text = t; } catch { }
         }
@@ -330,6 +399,7 @@ namespace DrinkWaterReminder
                 snoozePending = false;
                 snoozeCount = 0;
                 if (card != null && card.Visible) card.Hide();
+                HideSmall();
             }
             UpdateTrayText();
             RefreshMain();
@@ -344,6 +414,7 @@ namespace DrinkWaterReminder
             {
                 settings = f.Result;
                 Store.SaveSettings(settings);
+                lastProcessedSmallSlot = DateTime.MinValue;
                 try { AutoStart.Apply(settings.AutoStart); } catch { }
                 UpdateTrayText();
                 RefreshMain();
@@ -356,7 +427,10 @@ namespace DrinkWaterReminder
             history.Clear();
             snoozePending = false;
             snoozeCount = 0;
+            lastDrinkAt = DateTime.MinValue;
+            lastProcessedSmallSlot = DateTime.Now;
             if (card != null && card.Visible) card.Hide();
+            HideSmall();
             Store.SaveHistory(history, currentDay);
             UpdateTrayText();
             RefreshMain();
@@ -371,6 +445,12 @@ namespace DrinkWaterReminder
                 card.Hide();
                 card.Dispose();
                 card = null;
+            }
+            if (smallToast != null)
+            {
+                smallToast.Hide();
+                smallToast.Dispose();
+                smallToast = null;
             }
             if (main != null)
             {

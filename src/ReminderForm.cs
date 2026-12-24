@@ -15,6 +15,7 @@ namespace DrinkWaterReminder
         private bool prominent;
         private string cupText = "";
         private string todayText = "";
+        private string hintText = "";
         private RoundedButton btnDrink;
         private RoundedButton btnSnooze;
         private RoundedButton btnSkip;
@@ -116,11 +117,18 @@ namespace DrinkWaterReminder
             }
         }
 
-        public void SetContent(int cupNo, int target, int cupMl, int cups, int ml, int goalMl, bool isProminent)
+        public void SetContent(int cupNo, int target, PaceAdvice advice, int cups, int ml, int goalMl, bool isProminent)
         {
             prominent = isProminent;
-            cupText = string.Format("第 {0} / {1} 杯  ·  本次 {2} ml", cupNo, target, cupMl);
+            int suggested = advice != null ? advice.SuggestedMl : 0;
+            cupText = string.Format("第 {0} / {1} 杯  ·  本次建议 {2} ml", cupNo, target, suggested);
             todayText = string.Format("今日已喝 {0} 杯 · {1} / {2} ml", cups, ml, goalMl);
+            if (advice != null && !advice.CanFinish)
+                hintText = "今天时间不多了 · 喝完这些就好，没喝完的不用硬补";
+            else if (advice != null && advice.CatchUp)
+                hintText = "落下的已平摊到后面的提醒，不用一次猛喝";
+            else
+                hintText = "";
 
             Color bg = prominent ? Theme.OrangeBgSoft : Color.White;
             BackColor = bg;
@@ -198,7 +206,7 @@ namespace DrinkWaterReminder
             }
 
             // 渐变圆形徽章 + 白色水滴
-            RectangleF badge = new RectangleF(24, 26, 58, 58);
+            RectangleF badge = new RectangleF(24, 20, 58, 58);
             Color c1 = prominent ? Color.FromArgb(255, 186, 84) : Color.FromArgb(95, 135, 255);
             Color c2 = prominent ? Color.FromArgb(245, 128, 42) : Color.FromArgb(128, 92, 255);
             using (GraphicsPath bp = new GraphicsPath())
@@ -213,11 +221,16 @@ namespace DrinkWaterReminder
             Gfx.IconDropSolid(g, new RectangleF(badge.X + 18, badge.Y + 13, 22, 32), Color.White);
 
             Gfx.Text(g, prominent ? "该喝水了！" : "该喝水了", FTitle, prominent ? Theme.OrangeDark : Theme.TextDark,
-                new RectangleF(96, 18, 290, 30), Gfx.Near, Gfx.Center);
+                new RectangleF(96, 12, 290, 30), Gfx.Near, Gfx.Center);
             Gfx.Text(g, cupText, FSub, prominent ? Color.FromArgb(122, 90, 46) : Color.FromArgb(74, 80, 104),
-                new RectangleF(97, 54, 300, 22), Gfx.Near, Gfx.Center);
+                new RectangleF(97, 45, 300, 22), Gfx.Near, Gfx.Center);
             Gfx.Text(g, todayText, FSmall, prominent ? Color.FromArgb(176, 138, 90) : Theme.TextLight,
-                new RectangleF(97, 82, 300, 18), Gfx.Near, Gfx.Center);
+                new RectangleF(97, 68, 300, 18), Gfx.Near, Gfx.Center);
+            if (hintText.Length > 0)
+            {
+                Gfx.Text(g, hintText, FSmall, prominent ? Color.FromArgb(160, 112, 56) : Theme.TextGray,
+                    new RectangleF(97, 86, 300, 18), Gfx.Near, Gfx.Center);
+            }
         }
     }
 }
